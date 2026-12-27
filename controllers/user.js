@@ -6,20 +6,19 @@ const JWT_SECRET = process.env.JWT_SECRET || "ganti_dengan_secret_yang_aman";
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || "7d";
 const ALLOWED_ROLES = ["staf", "pemilik"];
 
-// POST /api/users/register
 const register = async (req, res) => {
   try {
-    const { username, email, password, role } = req.body;
+    const { nama, username, email, password, role } = req.body;
+    const displayName = (nama || username || "").trim();
+    const normalizedEmail = email ? String(email).trim().toLowerCase() : "";
 
-    if (!username || !password) {
+    if (!displayName || !normalizedEmail || !password) {
       return res.status(400).json({
-        message: "username dan password wajib diisi",
+        message: "nama, email, dan password wajib diisi",
       });
     }
 
-    const normalizedUsername = username.trim();
-    const normalizedEmail = email ? email.trim().toLowerCase() : null;
-    const normalizedRole = role ? String(role).trim().toLowerCase() : "staf";
+    const normalizedRole = role ? String(role).trim().toLowerCase() : "pemilik";
 
     if (!ALLOWED_ROLES.includes(normalizedRole)) {
       return res.status(400).json({
@@ -28,31 +27,30 @@ const register = async (req, res) => {
     }
 
     const existing = await db.oneOrNone(
-      `SELECT user_id
+      `SELECT id
        FROM users
-       WHERE LOWER(username) = LOWER($1)
-          OR ($2::varchar IS NOT NULL AND LOWER(email) = LOWER($2))
+       WHERE LOWER(email) = LOWER($1)
        LIMIT 1`,
-      [normalizedUsername, normalizedEmail]
+      [normalizedEmail]
     );
 
     if (existing) {
       return res.status(409).json({
-        message: "username atau email sudah terdaftar",
+        message: "email sudah terdaftar",
       });
     }
 
     const passwordHash = await bcrypt.hash(password, 10);
 
     const user = await db.one(
-      `INSERT INTO users (username, password_hash, email, role)
-       VALUES ($1, $2, $3, $4::role)
-       RETURNING user_id, username, email, role, created_at`,
-      [normalizedUsername, passwordHash, normalizedEmail, normalizedRole]
+      `INSERT INTO users (nama, email, password_hash, role)
+       VALUES ($1, $2, $3, $4)
+       RETURNING id, nama, email, role, dibuat_pada`,
+      [displayName, normalizedEmail, passwordHash, normalizedRole]
     );
 
     const token = jwt.sign(
-      { user_id: user.user_id, role: user.role },
+      { user_id: user.id, role: user.role },
       JWT_SECRET,
       { expiresIn: JWT_EXPIRES_IN }
     );
@@ -63,8 +61,11 @@ const register = async (req, res) => {
       user,
     });
   } catch (err) {
-    if (err.code === "22P02") {
-      return res.status(400).json({ message: "Nilai role tidak valid" });
+    if (err.code === "23505") {
+      return res.status(409).json({ message: "email sudah terdaftar" });
+    }
+    if (err.code === "23514" || err.code === "22P02") {
+      return res.status(400).json({ message: "Data atau nilai role tidak valid" });
     }
     console.error("Register error:", err);
     return res.status(500).json({ message: "Terjadi kesalahan pada server" });
@@ -74,21 +75,21 @@ const register = async (req, res) => {
 // POST /api/users/login
 const login = async (req, res) => {
   try {
-    const { identifier, username, email, password } = req.body;
-    const loginKey = (identifier || username || email || "").trim();
+    const { identifier, email, password } = req.body;
+    const loginEmail = String(identifier || email || "").trim().toLowerCase();
 
-    if (!loginKey || !password) {
+    if (!loginEmail || !password) {
       return res.status(400).json({
-        message: "username/email dan password wajib diisi",
+        message: "email dan password wajib diisi",
       });
     }
 
     const user = await db.oneOrNone(
-      `SELECT user_id, username, password_hash, email, role, created_at
+      `SELECT id, nama, email, password_hash, role, dibuat_pada
        FROM users
-       WHERE LOWER(username) = LOWER($1) OR LOWER(email) = LOWER($1)
+       WHERE LOWER(email) = LOWER($1)
        LIMIT 1`,
-      [loginKey]
+      [loginEmail]
     );
 
     if (!user) {
@@ -101,7 +102,7 @@ const login = async (req, res) => {
     }
 
     const token = jwt.sign(
-      { user_id: user.user_id, role: user.role },
+      { user_id: user.id, role: user.role },
       JWT_SECRET,
       { expiresIn: JWT_EXPIRES_IN }
     );
@@ -110,11 +111,11 @@ const login = async (req, res) => {
       message: "Login berhasil",
       token,
       user: {
-        user_id: user.user_id,
-        username: user.username,
+        id: user.id,
+        nama: user.nama,
         email: user.email,
         role: user.role,
-        created_at: user.created_at,
+        dibuat_pada: user.dibuat_pada,
       },
     });
   } catch (err) {
