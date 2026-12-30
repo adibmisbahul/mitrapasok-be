@@ -1,4 +1,4 @@
-const { db } = require("../config/db");
+const db = require("../config/db");
 
 const AWAL_BULAN = "date_trunc('month', now() AT TIME ZONE 'Asia/Jakarta') AT TIME ZONE 'Asia/Jakarta'";
 
