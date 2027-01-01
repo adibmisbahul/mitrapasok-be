@@ -38,4 +38,10 @@ const addMovement = async (req, res) => {
   res.status(201).json(result);
 };
 
-module.exports = { getProducts, getSuppliers, getStock, addMovement };
+const getMovements = async (req, res) =>
+  res.json(await db.any(
+    `SELECT m.id, p.nama, p.satuan, m.qty, m.keterangan, m.waktu
+     FROM stock_movements m JOIN products p ON p.id = m.product_id
+     ORDER BY m.waktu DESC LIMIT 100`
+  ));
+module.exports = { getProducts, getSuppliers, getStock, addMovement, getMovements };
